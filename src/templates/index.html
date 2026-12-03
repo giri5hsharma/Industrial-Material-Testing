@@ -26,7 +26,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 32px 16px;
+    padding: 32px 16px calc(var(--dataset-footer-height, 100px) + 16px);
   }
   h1 { font-size: 1.5rem; margin-bottom: 4px; }
   .subtitle { color: var(--muted); font-size: 0.9rem; margin-bottom: 24px; }
@@ -73,7 +73,10 @@
     gap: 10px;
   }
   .radio-group input[type="radio"] {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
   }
   .radio-card {
     background: var(--panel-2);
@@ -94,6 +97,10 @@
     border-color: var(--accent);
     background: #242a38;
     box-shadow: 0 0 0 1px var(--accent);
+  }
+  .radio-group input[type="radio"]:focus-visible + .radio-card {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
   }
   .radio-card .name {
     font-weight: 700;
@@ -150,6 +157,54 @@
     font-size: 0.9rem;
   }
 
+  .dataset-footer {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 1;
+    padding: 10px max(16px, env(safe-area-inset-right, 0px))
+      calc(12px + env(safe-area-inset-bottom, 0px))
+      max(16px, env(safe-area-inset-left, 0px));
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    text-align: center;
+  }
+  .dataset-footer h2 {
+    margin-bottom: 8px;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  .dataset-downloads {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
+  .dataset-download {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .dataset-download[href]:hover { border-color: var(--accent); }
+  .dataset-download-all[href] { background: var(--accent); color: var(--bg); }
+  .dataset-download-all[href]:hover { background: #79a8ff; }
+  .dataset-download:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+  .dataset-download[aria-disabled="true"] {
+    border-color: var(--border);
+    color: var(--muted);
+  }
+
   .metrics-line {
     color: var(--muted);
     font-size: 0.82rem;
@@ -203,7 +258,7 @@
 <body>
 
 <h1>Industrial Defect Detection</h1>
-<div class="subtitle">EfficientAD · multi-class anomaly detection · upload an image to inspect</div>
+<div class="subtitle">EfficientAD · multi-class anomaly detection{% if browser_demo %} · runs in your browser{% else %} · upload an image to inspect{% endif %}</div>
 
 <div class="card">
   <div id="dropzone">
@@ -212,6 +267,12 @@
     <p>or click to browse (png, jpg, bmp, webp)</p>
   </div>
   <input type="file" id="fileInput" accept="image/*" />
+  {% if browser_demo %}
+  <div class="controls">
+    <button type="button" class="secondary" data-example="good">Try a normal metal nut</button>
+    <button type="button" class="secondary" data-example="defect">Try a bent metal nut</button>
+  </div>
+  {% endif %}
 
   <span class="category-label">Select class</span>
   <div class="radio-group" id="categoryRadios"></div>
@@ -227,7 +288,7 @@
     </label>
   </div>
 
-  <div id="spinner">Running inference…</div>
+  <div id="spinner" role="status">{% if browser_demo %}Loading the model and running inference…{% else %}Running inference…{% endif %}</div>
   <div id="error"></div>
 </div>
 
@@ -247,12 +308,39 @@
   </div>
 </div>
 
+<footer class="dataset-footer" id="datasetFooter" aria-labelledby="datasetHeading">
+  {% if browser_demo %}
+  <h2 id="datasetHeading">Project resources</h2>
+  <div class="dataset-downloads">
+    <a class="dataset-download" href="https://www.mvtec.com/research-teaching/datasets/mvtec-ad">MVTec AD dataset</a>
+    <a class="dataset-download" href="./examples/attribution.txt">Sample credits</a>
+    <a class="dataset-download" href="https://github.com/giri5hsharma/Industrial-Material-Testing">Source code</a>
+  </div>
+  {% else %}
+  <h2 id="datasetHeading">Download MVTec AD datasets</h2>
+  <div class="dataset-downloads">
+    {% for category, available in dataset_availability.items() %}
+      {% set label = category.replace('_', ' ') | title %}
+      {% if available %}
+        <a class="dataset-download" href="{{ url_for('download_dataset', category=category) }}" aria-label="Download {{ label }} dataset">{{ label }}</a>
+      {% else %}
+        <span class="dataset-download" aria-disabled="true">{{ label }} unavailable</span>
+      {% endif %}
+    {% endfor %}
+    {% if dataset_availability and false not in dataset_availability.values() %}
+      <a class="dataset-download dataset-download-all" href="{{ url_for('download_all_datasets') }}">Download all {{ dataset_availability | length }}</a>
+    {% endif %}
+  </div>
+  {% endif %}
+</footer>
+
 <script>
   const dropzone      = document.getElementById("dropzone");
   const fileInput     = document.getElementById("fileInput");
   const detectBtn     = document.getElementById("detectBtn");
   const clearBtn      = document.getElementById("clearBtn");
   const categoryRadios= document.getElementById("categoryRadios");
+  const datasetFooter = document.getElementById("datasetFooter");
   const metricsLine   = document.getElementById("metricsLine");
   const thresholdIn   = document.getElementById("threshold");
   const spinner       = document.getElementById("spinner");
@@ -262,9 +350,15 @@
   const meta          = document.getElementById("meta");
   const origImg       = document.getElementById("origImg");
   const heatImg       = document.getElementById("heatImg");
+  const browserDemo   = {{ browser_demo | default(false) | tojson }};
+
+  new ResizeObserver(() => {
+    document.body.style.setProperty("--dataset-footer-height", `${datasetFooter.offsetHeight}px`);
+  }).observe(datasetFooter);
 
   let selectedFile = null;
   let categories = [];
+  let detectionRunning = false;
 
   function getSelectedCategory() {
     const checked = document.querySelector('input[name="category"]:checked');
@@ -273,7 +367,7 @@
 
   async function loadCategories() {
     try {
-      const response = await fetch("/categories");
+      const response = await fetch(browserDemo ? "./categories.json" : "/categories");
       if (!response.ok) throw new Error("Could not load categories.");
       const data = await response.json();
       categories = data.categories || [];
@@ -372,7 +466,7 @@
 
   function setFile(file) {
     selectedFile = file;
-    detectBtn.disabled = false;
+    detectBtn.disabled = detectionRunning;
     clearBtn.disabled = false;
     errorBox.style.display = "none";
 
@@ -387,6 +481,29 @@
     reader.readAsDataURL(file);
   }
 
+  if (browserDemo) {
+    document.querySelectorAll("[data-example]").forEach(button => {
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          const response = await fetch(`./examples/${button.dataset.example}.png`);
+          if (!response.ok) throw new Error("The example image could not be loaded.");
+          const image = await response.blob();
+          const metalNut = document.getElementById("cat-metal_nut");
+          if (!metalNut) throw new Error("The model list is still loading. Try again in a moment.");
+          metalNut.checked = true;
+          updateCategoryInfo();
+          setFile(new File([image], `${button.dataset.example}.png`, { type: "image/png" }));
+        } catch (err) {
+          errorBox.textContent = err.message;
+          errorBox.style.display = "block";
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
+  }
+
   clearBtn.addEventListener("click", () => {
     selectedFile = null;
     fileInput.value = "";
@@ -398,8 +515,9 @@
   });
 
   detectBtn.addEventListener("click", async () => {
-    if (!selectedFile) return;
+    if (!selectedFile || detectionRunning) return;
 
+    const file = selectedFile;
     const category = getSelectedCategory();
     if (!category) {
       errorBox.textContent = "Please select a class.";
@@ -409,25 +527,28 @@
 
     spinner.style.display = "block";
     errorBox.style.display = "none";
+    detectionRunning = true;
     detectBtn.disabled = true;
 
-    const formData = new FormData();
-    formData.append("file", selectedFile);
-    formData.append("category", category);
-    formData.append("threshold", thresholdIn.value);
-
     try {
-      const response = await fetch("/predict", {
-        method: "POST",
-        body: formData,
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || "Prediction failed.");
+      let data;
+      if (browserDemo) {
+        const { inspect } = await import("./inference.js");
+        const threshold = thresholdIn.value === ""
+          ? categories.find(item => item.name === category).threshold
+          : Number(thresholdIn.value);
+        data = await inspect(category, file, threshold);
+      } else {
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("category", category);
+        formData.append("threshold", thresholdIn.value);
+        const response = await fetch("/predict", { method: "POST", body: formData });
+        data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Prediction failed.");
       }
 
+      if (selectedFile !== file || getSelectedCategory() !== category) return;
       resultCard.style.display = "block";
       badge.style.display = "inline-block";
 
@@ -448,7 +569,8 @@
       errorBox.style.display = "block";
     } finally {
       spinner.style.display = "none";
-      detectBtn.disabled = false;
+      detectionRunning = false;
+      detectBtn.disabled = !selectedFile;
     }
   });
 

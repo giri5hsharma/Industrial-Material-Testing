@@ -4,11 +4,13 @@ import base64
 import json
 import threading
 from pathlib import Path
+from tempfile import TemporaryFile
+from zipfile import ZipFile
 
 import cv2
 import numpy as np
 import torch
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, abort, jsonify, render_template, request, send_file, url_for
 from torchvision.transforms.v2 import Resize
 
 from anomalib.models import EfficientAd
@@ -23,6 +25,8 @@ MAX_CONTENT_LENGTH = 16 * 1024 * 1024  # 16 MB upload limit
 
 REGISTRY_PATH = Path("models/registry.json")
 METRICS_ROOT = Path("metrics")
+DATASET_ROOT = Path(__file__).resolve().parents[1] / "datasets" / "MVTecAD"
+DATASET_SPLITS = ("train", "test", "ground_truth")
 
 
 # ============================================================
@@ -188,7 +192,20 @@ def allowed_file(filename):
 
 @app.get("/")
 def index():
-    return render_template("index.html")
+    dataset_availability = {
+        category: category_dataset_path(category) is not None for category in REGISTRY
+    }
+    return render_template("index.html", dataset_availability=dataset_availability)
+
+
+def category_dataset_path(category: str) -> Path | None:
+    if category not in REGISTRY:
+        return None
+
+    path = DATASET_ROOT / category
+    if all((path / split).is_dir() for split in DATASET_SPLITS):
+        return path
+    return None
 
 
 @app.get("/categories")
@@ -202,10 +219,57 @@ def categories():
                 "tier": meta["tier"],
                 "threshold": meta["threshold"],
                 "metrics": metrics,
+                "dataset_download_url": (
+                    url_for("download_dataset", category=category)
+                    if category_dataset_path(category) is not None
+                    else None
+                ),
             }
         )
 
     return jsonify({"categories": payload})
+
+
+@app.get("/datasets/<category>/download")
+def download_dataset(category):
+    dataset_path = category_dataset_path(category)
+    if dataset_path is None:
+        abort(404, description="Dataset for this category is unavailable.")
+    return send_dataset_archive([dataset_path], f"mvtec-ad-{category}.zip")
+
+
+@app.get("/datasets/download")
+def download_all_datasets():
+    dataset_paths = [category_dataset_path(category) for category in REGISTRY]
+    if not dataset_paths or None in dataset_paths:
+        abort(404, description="One or more category datasets are unavailable.")
+    return send_dataset_archive(dataset_paths, "mvtec-ad-all-categories.zip")
+
+
+def send_dataset_archive(dataset_paths, filename):
+    # The dataset images are already compressed. Write the ZIP to disk so that
+    # even the largest categories can be downloaded without buffering in RAM.
+    archive_file = TemporaryFile()
+    try:
+        with ZipFile(archive_file, "w") as archive:
+            for dataset_path in dataset_paths:
+                for path in sorted(dataset_path.rglob("*")):
+                    if path.is_file() and not path.is_symlink() and not path.name.startswith("."):
+                        archive.write(path, path.relative_to(DATASET_ROOT))
+
+        archive_size = archive_file.tell()
+        archive_file.seek(0)
+        response = send_file(
+            archive_file,
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name=filename,
+        )
+        response.content_length = archive_size
+        return response
+    except Exception:
+        archive_file.close()
+        raise
 
 
 @app.post("/predict")

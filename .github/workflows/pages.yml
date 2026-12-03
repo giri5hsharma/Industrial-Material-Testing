@@ -1,0 +1,69 @@
+name: Publish the live demo
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/pages.yml
+      - deploy/pages/**
+      - requirements.txt
+      - src/app.py
+      - src/templates/index.html
+      - models/**
+      - metrics/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          lfs: true
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/configure-pages@v5
+      - name: Install CPU inference and export dependencies
+        run: |
+          python -m pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements.txt onnx onnxruntime
+      - name: Export and verify trained models
+        run: python -m deploy.pages.build _site
+      - name: Bundle ONNX Runtime Web
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ort" --no-audit --no-fund onnxruntime-web@1.31.1
+          runtime="$RUNNER_TEMP/ort/node_modules/onnxruntime-web"
+          mkdir -p _site/vendor
+          cp "$runtime/dist/ort.wasm.min.mjs" \
+             "$runtime/dist/ort-wasm-simd-threaded.mjs" \
+             "$runtime/dist/ort-wasm-simd-threaded.wasm" _site/vendor/
+          cp "$runtime/LICENSE" _site/vendor/onnxruntime-LICENSE.txt
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
