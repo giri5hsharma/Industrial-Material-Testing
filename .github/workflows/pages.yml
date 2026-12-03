@@ -52,7 +52,9 @@ jobs:
           cp "$runtime/dist/ort.wasm.min.mjs" \
              "$runtime/dist/ort-wasm-simd-threaded.mjs" \
              "$runtime/dist/ort-wasm-simd-threaded.wasm" _site/vendor/
-          cp "$runtime/LICENSE" _site/vendor/onnxruntime-LICENSE.txt
+          if [ -f "$runtime/LICENSE" ]; then
+            cp "$runtime/LICENSE" _site/vendor/onnxruntime-LICENSE.txt
+          fi
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
