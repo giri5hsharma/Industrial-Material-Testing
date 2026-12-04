@@ -52,9 +52,8 @@ jobs:
           cp "$runtime/dist/ort.wasm.min.mjs" \
              "$runtime/dist/ort-wasm-simd-threaded.mjs" \
              "$runtime/dist/ort-wasm-simd-threaded.wasm" _site/vendor/
-          curl --fail --silent --show-error --location --retry 3 \
-            https://raw.githubusercontent.com/microsoft/onnxruntime/v1.31.1/LICENSE \
-            --output _site/vendor/onnxruntime-LICENSE.txt
+          license_file="$(python -c 'from importlib.metadata import distribution; print(distribution("onnxruntime").locate_file("onnxruntime/LICENSE"))')"
+          cp "$license_file" _site/vendor/onnxruntime-LICENSE.txt
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
