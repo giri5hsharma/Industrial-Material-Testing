@@ -310,10 +310,14 @@
 
 <footer class="dataset-footer" id="datasetFooter" aria-labelledby="datasetHeading">
   {% if browser_demo %}
-  <h2 id="datasetHeading">Project resources</h2>
+  <h2 id="datasetHeading">Download MVTec AD datasets</h2>
   <div class="dataset-downloads">
-    <a class="dataset-download" href="https://www.mvtec.com/research-teaching/datasets/mvtec-ad">MVTec AD dataset</a>
-    <a class="dataset-download" href="./examples/attribution.txt">Sample credits</a>
+    {% set archive_root = 'https://mvtec-datasets.com/datasets/mvtec_anomaly_detection' %}
+    {% for category in ('bottle', 'tile', 'leather', 'metal_nut', 'wood', 'cable') %}
+      {% set label = category.replace('_', ' ') | title %}
+      <a class="dataset-download" href="{{ archive_root }}/{{ category }}.tar.xz" aria-label="Download {{ label }} dataset">{{ label }}</a>
+    {% endfor %}
+    <a class="dataset-download dataset-download-all" href="{{ archive_root }}/mvtec_anomaly_detection.tar.xz">Full MVTec AD</a>
     <a class="dataset-download" href="https://github.com/giri5hsharma/Industrial-Material-Testing">Source code</a>
   </div>
   {% else %}
